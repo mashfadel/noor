@@ -1043,7 +1043,7 @@ object IntelligenceEngine {
             val steps = repo.stepSamples(owner, from, to, STREAM_LIMIT)
             val skinReads = readDaySkinAndWristOff(
                 repo, owner, from, to, ownerSource, skinFamilyByOwner, skinWornToleranceByOwner,
-                skinAnchorByOwner, skinAnchorResolvedOwners, skinAnchorScanFrom, skinAnchorScanTo, hr,
+                skinAnchorByOwner, skinAnchorResolvedOwners, skinAnchorScanFrom, skinAnchorScanTo, hr, grav,
             )
             val skin = skinReads.skin
             val spo2 = skinReads.spo2
@@ -1051,6 +1051,7 @@ object IntelligenceEngine {
             val skinWornToleranceSec = skinReads.skinWornToleranceSec
             val skinAnchorRaw = skinReads.skinAnchorRaw
             val wristOff = skinReads.wristOff
+            ChargerParking.diagLine(day, skinReads.chargerParked)?.let { dayDiag(it) }
 
             // Calendar-day window for the ADDITIVE daily totals (steps + calories). The night window
             // above is anchored to the current time-of-day and ends at dayStart+12h, so for a PAST
@@ -1181,6 +1182,7 @@ object IntelligenceEngine {
                 maxHROverride = maxHROverride,
                 tzOffsetSeconds = tzOffsetSeconds,
                 wristOff = wristOff,
+                chargerParked = skinReads.chargerParked,
                 sleepNeedHours = sleepNeedHours,
                 sleepConsistency = sleepConsistency,
                 habitualMidsleepSec = habitualMidsleepSec,
@@ -3045,6 +3047,7 @@ object IntelligenceEngine {
         skinAnchorScanFrom: Long,
         skinAnchorScanTo: Long,
         hr: List<com.noop.data.HrSample>,
+        grav: List<com.noop.data.GravitySample>,
     ): DaySkinReads {
         val skin = repo.skinTempSamples(owner, from, to, StreamReadCap.SKIN)
         // #93: WHOOP 4.0 raw SpO2 PPG samples for the night; analyzeDay banks the nightly red/IR ADC
@@ -3090,8 +3093,12 @@ object IntelligenceEngine {
         // only when its off-wrist coverage reaches maxOffWristSleepFraction, so a real night with a
         // short off-wrist tail survives. Pairing needs WRIST_ON too (to bound each interval); a span
         // still open at the window end closes at `to`. Empty when the strap emitted no wrist events.
-        val wristOff = AnalyticsEngine.offWristIntervals(repo.events(owner, from, to, STREAM_LIMIT), to, hr)
-        return DaySkinReads(skin, spo2, skinFamily, skinWornToleranceSec, skinAnchorRaw, wristOff)
+        val events = repo.events(owner, from, to, STREAM_LIMIT)
+        val wristOff = AnalyticsEngine.offWristIntervals(events, to, hr)
+        // Time parked on a charger: analyzeDay drops every sample inside it (the optical sensor streams
+        // phantom HR/R-R there) and counts it as off-wrist. Empty unless the strap charged. Mirrors Swift.
+        val chargerParked = ChargerParking.intervals(events, grav, to)
+        return DaySkinReads(skin, spo2, skinFamily, skinWornToleranceSec, skinAnchorRaw, wristOff, chargerParked)
     }
 
     /** What [readDaySkinAndWristOff] hands back. A holder rather than loose returns so the call site
@@ -3103,6 +3110,7 @@ object IntelligenceEngine {
         val skinWornToleranceSec: Long,
         val skinAnchorRaw: Double?,
         val wristOff: List<Pair<Long, Long>>,
+        val chargerParked: List<Pair<Long, Long>>,
     )
 
     /**

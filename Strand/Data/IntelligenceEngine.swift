@@ -1362,6 +1362,9 @@ final class IntelligenceEngine: ObservableObject {
                 // still open at the window end closes at `to`. Empty when the strap emitted no wrist events.
                 let wristEvents = (try? await store.events(deviceId: owner, from: from, to: to, limit: 50_000)) ?? []
                 let wristOff = AnalyticsEngine.offWristIntervals(events: wristEvents, windowEnd: to, hr: hr)
+                // Time parked on a charger: analyzeDay drops every sample inside it (the optical sensor
+                // streams phantom HR/R-R there) and counts it as off-wrist. Empty unless the strap charged.
+                let chargerParked = ChargerParking.intervals(events: wristEvents, gravity: grav, windowEnd: to)
 
                 // Calendar-day window for the ADDITIVE daily totals (steps + calories). The night window
                 // above is anchored to the current time-of-day and ends at dayStart+12h, so for a PAST
@@ -1510,6 +1513,9 @@ final class IntelligenceEngine: ObservableObject {
                 // the same reason `hrvDiag` is carried on the scan and replayed below. A local buffer
                 // crosses no actor.
                 var strainDiagLines: [String] = []
+                if let line = ChargerParking.diagLine(day: day, intervals: chargerParked) {
+                    strainDiagLines.append(line)
+                }
                 let res = AnalyticsEngine.analyzeDay(day: day,
                                                      strainDiag: { strainDiagLines.append($0) },
                                                      hr: hr, rr: rr, resp: resp,
@@ -1523,6 +1529,7 @@ final class IntelligenceEngine: ObservableObject {
                                                      spo2: spo2,                   // #93
                                                      profile: up, baselines: baselines1, maxHROverride: maxHR,
                                                      tzOffsetSeconds: tzOffset, wristOff: wristOff,
+                                                     chargerParked: chargerParked,
                                                      sleepNeedHours: sleepNeedHours,
                                                      sleepConsistency: sleepConsistency,
                                                      habitualMidsleepSec: habitualMidsleepSec,

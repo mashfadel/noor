@@ -401,6 +401,12 @@ public enum AnalyticsEngine {
                                   // maxOffWristSleepFraction. Default empty keeps pure-function callers/
                                   // tests event-free; IntelligenceEngine passes the night window's intervals.
                                   wristOff: [(start: Int, end: Int)] = [],
+                                  // Parked-on-a-charger `[start, end)` intervals from
+                                  // `ChargerParking.intervals`. Every stream sample inside one is dropped
+                                  // before anything is scored (the optical sensor emits phantom HR/R-R on
+                                  // a charger), and the intervals join `wristOff`. Default empty leaves
+                                  // every input untouched.
+                                  chargerParked: [(start: Int, end: Int)] = [],
                                   // Rest composite (Charge/Effort/Rest) personalization. Both default to
                                   // their neutral form so pure-function callers/tests get a well-defined
                                   // Rest from a single night; IntelligenceEngine refines them from history.
@@ -492,6 +498,18 @@ public enum AnalyticsEngine {
                                   // stays a pure function, and defaulted so every existing caller and
                                   // test is byte-identical.
                                   effortMethod: StrainScorer.Method = .edwards) -> DayResult {
+
+        // Charger time is not the wearer: strip it from every stream before any stage reads one.
+        let hr = ChargerParking.excluding(hr, chargerParked) { $0.ts }
+        let rr = ChargerParking.excluding(rr, chargerParked) { $0.ts }
+        let resp = ChargerParking.excluding(resp, chargerParked) { $0.ts }
+        let vendorResp = ChargerParking.excluding(vendorResp, chargerParked) { $0.ts }
+        let gravity = ChargerParking.excluding(gravity, chargerParked) { $0.ts }
+        let dayHr = dayHr.map { ChargerParking.excluding($0, chargerParked) { $0.ts } }
+        let dayGravity = dayGravity.map { ChargerParking.excluding($0, chargerParked) { $0.ts } }
+        let skinTemp = ChargerParking.excluding(skinTemp, chargerParked) { $0.ts }
+        let spo2 = ChargerParking.excluding(spo2, chargerParked) { $0.ts }
+        let wristOff = wristOff + chargerParked
 
         // Precompute the day's UTC bounds ONCE (#996). `dayString(ts, offsetSec:)` formats the UTC
         // calendar day of (ts + offset) with a FIXED offset, so "== day" is exactly membership in

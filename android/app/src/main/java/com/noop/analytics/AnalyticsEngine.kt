@@ -287,6 +287,7 @@ object AnalyticsEngine {
      * @param maxHROverride explicit HRmax (bpm) to use for strain/zones; null →
      *   Tanaka from profile.age.
      */
+    @Suppress("NAME_SHADOWING") // the charger-parked strip below re-binds the stream parameters
     fun analyzeDay(
         day: String,
         // Optional sink for the Effort funnel line. Null (the default) builds nothing at all — see
@@ -356,6 +357,10 @@ object AnalyticsEngine {
         // a session is dropped only when its off-wrist coverage reaches maxOffWristSleepFraction. Default
         // empty keeps pure-function callers/tests event-free; IntelligenceEngine passes the night window's intervals.
         wristOff: List<Pair<Long, Long>> = emptyList(),
+        // Parked-on-a-charger [start, end) intervals from [ChargerParking.intervals]. Every stream sample
+        // inside one is dropped before anything is scored (the optical sensor emits phantom HR/R-R on a
+        // charger), and the intervals join [wristOff]. Default empty leaves every input untouched.
+        chargerParked: List<Pair<Long, Long>> = emptyList(),
         // Personal sleep need (hours) for the Rest "duration vs need" component. null → 8 h default.
         // IntelligenceEngine refines it from the user's recent average asleep hours. (Charge/Effort/Rest)
         sleepNeedHours: Double? = null,
@@ -421,6 +426,18 @@ object AnalyticsEngine {
         // existing caller and test is byte-identical.
         effortMethod: StrainScorer.Method = StrainScorer.Method.EDWARDS,
     ): DayResult {
+
+        // Charger time is not the wearer: strip it from every stream before any stage reads one.
+        val hr = ChargerParking.excluding(hr, chargerParked) { it.ts }
+        val rr = ChargerParking.excluding(rr, chargerParked) { it.ts }
+        val resp = ChargerParking.excluding(resp, chargerParked) { it.ts }
+        val vendorResp = ChargerParking.excluding(vendorResp, chargerParked) { it.ts }
+        val gravity = ChargerParking.excluding(gravity, chargerParked) { it.ts }
+        val dayHr = dayHr?.let { ChargerParking.excluding(it, chargerParked) { s -> s.ts } }
+        val dayGravity = dayGravity?.let { ChargerParking.excluding(it, chargerParked) { s -> s.ts } }
+        val skinTemp = ChargerParking.excluding(skinTemp, chargerParked) { it.ts }
+        val spo2 = ChargerParking.excluding(spo2, chargerParked) { it.ts }
+        val wristOff = wristOff + chargerParked
 
         // Precompute the day's UTC bounds ONCE (#996). isoDay is a FIXED-UTC formatter, so
         // `dayString(ts, tzOffsetSeconds) == day` is exactly membership in [dayStartUtc, +86400). That turns
